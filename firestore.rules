@@ -1,0 +1,102 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- PHASE 3: Primitive Definitions ---
+    function isSignedIn() { return request.auth != null; }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    
+    // Look up user role
+    function getRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+    function isAdmin() { return isSignedIn() && getRole() == 'admin'; }
+    function isFieldWorker() { return isSignedIn() && getRole() == 'field_worker'; }
+    function isAuthUser(userId) { return isSignedIn() && request.auth.uid == userId; }
+
+    // --- PHASE 4: Entity Validations ---
+
+    // USERS
+    match /users/{userId} {
+      function isValidUser(data) {
+        return data.keys().hasAll(['uid', 'email', 'role', 'createdAt']) &&
+               data.uid == userId &&
+               data.role in ['admin', 'field_worker'] &&
+               data.email is string && data.email.size() <= 256;
+      }
+      
+      allow get: if isAuthUser(userId) || isAdmin();
+      allow list: if isAdmin();
+      
+      allow create: if isSignedIn() && isValidUser(incoming()) && (
+        // First user can be admin, others must be self-registered as field_worker or set by admin
+        (incoming().role == 'field_worker' && incoming().uid == request.auth.uid) ||
+        isAdmin()
+      );
+      
+      allow update: if isAdmin() && isValidUser(incoming());
+    }
+
+    // IDPS
+    match /idps/{idpId} {
+      function isValidIDP(data) {
+        return data.fullName is string && data.fullName.size() <= 128 &&
+               data.age is int && data.age >= 0 && data.age <= 150 &&
+               data.vulnerabilityScore is int && data.vulnerabilityScore >= 0 && data.vulnerabilityScore <= 100 &&
+               data.priorityTier in ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] &&
+               data.status in ['pending', 'validated', 'aid_allocated'];
+      }
+
+      allow get, list: if isSignedIn();
+      
+      allow create: if (isAdmin() || isFieldWorker()) && 
+                    incoming().keys().hasAll(['fullName', 'age', 'origin', 'vulnerabilityScore', 'priorityTier', 'status', 'createdAt', 'createdBy']) &&
+                    isValidIDP(incoming()) &&
+                    incoming().createdAt == request.time &&
+                    incoming().createdBy == request.auth.uid;
+      
+      allow update: if (isAdmin() || isFieldWorker()) &&
+                    isValidIDP(incoming()) && (
+                      // Action: Admin Validation or Correction
+                      (isAdmin() && incoming().diff(existing()).affectedKeys().hasAny(['status', 'fullName', 'age', 'origin', 'vulnerabilityScore', 'priorityTier', 'immediateNeeds', 'updatedAt', 'reasoning'])) ||
+                      // Action: Field Worker Update (Only if pending)
+                      (isFieldWorker() && existing().status == 'pending' && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'age', 'origin', 'vulnerabilityScore', 'priorityTier', 'immediateNeeds', 'updatedAt', 'reasoning']))
+                    ) && 
+                    incoming().updatedAt == request.time &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().createdBy == existing().createdBy;
+    }
+
+    // AID INVENTORY
+    match /aid_inventory/{aidId} {
+      function isValidAid(data) {
+        return data.keys().hasAll(['type', 'name', 'quantity']) &&
+               data.type in ['food', 'medical', 'nfi', 'shelter', 'protection'] &&
+               data.name is string && data.name.size() <= 128 &&
+               data.quantity is int && data.quantity >= 0;
+      }
+      
+      allow read: if isSignedIn();
+      allow write: if isAdmin() && isValidAid(incoming());
+    }
+
+    // ALLOCATIONS
+    match /allocations/{allocationId} {
+      function isValidAllocation(data) {
+        return data.keys().hasAll(['idpId', 'aidId', 'status', 'timestamp', 'allocatedBy']) &&
+               data.status in ['allocated', 'delivered'] &&
+               data.allocatedBy == request.auth.uid;
+      }
+      
+      allow read: if isSignedIn();
+      allow create: if isAdmin() && isValidAllocation(incoming()) && incoming().timestamp == request.time;
+      allow update: if isAdmin() && incoming().status == 'delivered' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveredAt']);
+    }
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "System user profiles for admins and field workers",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "field_worker"] },
+        "displayName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "IDPRecord": {
+      "title": "IDP Registration",
+      "description": "Structured data for Internally Displaced Persons",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "fullName": { "type": "string" },
+        "age": { "type": "integer" },
+        "sex": { "type": "string" },
+        "origin": { "type": "string" },
+        "currentShelter": { "type": "string" },
+        "vulnerabilityScore": { "type": "integer" },
+        "priorityTier": { "type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"] },
+        "reasoning": { "type": "string" },
+        "immediateNeeds": { "type": "array", "items": { "type": "string" } },
+        "status": { "type": "string", "enum": ["pending", "validated", "aid_allocated"] },
+        "englishSummary": { "type": "string" },
+        "frenchSummary": { "type": "string" },
+        "pidginSummary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["fullName", "age", "origin", "vulnerabilityScore", "priorityTier", "status"]
+    },
+    "AidItem": {
+      "title": "Aid Inventory Item",
+      "description": "Available humanitarian aid resources",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string", "enum": ["food", "medical", "nfi", "shelter", "protection"] },
+        "name": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "unit": { "type": "string" },
+        "location": { "type": "string" }
+      },
+      "required": ["type", "name", "quantity"]
+    },
+    "Allocation": {
+      "title": "Aid Allocation",
+      "description": "Mapping of aid to specific IDPs",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "idpId": { "type": "string" },
+        "aidId": { "type": "string" },
+        "status": { "type": "string", "enum": ["allocated", "delivered"] },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "allocatedBy": { "type": "string" }
+      },
+      "required": ["idpId", "aidId", "status"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "idps/{idpId}": {
+      "schema": "IDPRecord",
+      "description": "Registered IDP data"
+    },
+    "aid_inventory/{aidId}": {
+      "schema": "AidItem",
+      "description": "Aid inventory"
+    },
+    "allocations/{allocationId}": {
+      "schema": "Allocation",
+      "description": "Record of aid distributed to IDPs"
+    }
+  }
+}
